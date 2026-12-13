@@ -1,7 +1,7 @@
-name: Codex
+name: GPT
 
 on:
-  # Issue / PR コメントで @codex を受け取る。
+  # Issue / PR コメントで @gpt review を受け取る。
   issue_comment:
     types: [created]
   pull_request_review_comment:
@@ -10,30 +10,31 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: Codex に依頼する内容
+        description: GPT に依頼する内容
         required: false
         type: string
 
 jobs:
   codex:
+    name: GPT
     concurrency:
       group: codex-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}
       cancel-in-progress: true
+    # コメント末尾も区切りとして扱い、reviewer などへの誤反応を防ぐ。
     if: |
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'issue_comment' &&
-       contains(github.event.comment.body, '@codex') &&
-       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
-      (github.event_name == 'pull_request_review_comment' &&
-       contains(github.event.comment.body, '@codex') &&
-       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+      (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+       (contains(format('{0} ', github.event.comment.body), '@gpt review ') ||
+        contains(github.event.comment.body, '@gpt review:') ||
+        contains(github.event.comment.body, fromJSON('"@gpt review\n"')) ||
+        contains(github.event.comment.body, fromJSON('"@gpt review\r"'))))
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: write
       issues: write
     steps:
-      - name: Build GitHub context for Codex
+      - name: Build GitHub context for GPT
         id: context
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
@@ -42,7 +43,6 @@ jobs:
             const fs = require("fs");
             const path = require("path");
 
-            const triggerPhrase = "@codex";
             const eventName = context.eventName;
             const repoSlug = `${context.repo.owner}/${context.repo.repo}`;
             let checkoutRef = context.payload.repository.default_branch;
@@ -62,7 +62,7 @@ jobs:
             const stripTriggerPhrase = (text) =>
               String(text ?? "")
                 .trim()
-                .replace(/^@codex\b[:,\s-]*/i, "")
+                .replace(/@gpt review(?=$|[\s:])[:\s-]*/i, "")
                 .trim();
 
             const pushSection = (heading, value) => {
@@ -163,7 +163,7 @@ jobs:
         with:
           ref: ${{ steps.context.outputs.checkout_ref }}
 
-      - name: React to Codex mention
+      - name: React to GPT mention
         if: github.event_name == 'issue_comment' || github.event_name == 'pull_request_review_comment'
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
@@ -272,7 +272,7 @@ jobs:
           version: 10
           run_install: false
 
-      - name: Verify Codex tools
+      - name: Verify GPT tools
         run: |
           set -euo pipefail
 
@@ -281,7 +281,7 @@ jobs:
             pnpm --version
           fi
 
-      - name: Build Codex prompt
+      - name: Build GPT prompt
         id: build_prompt
         env:
           CONTEXT_PATH: ${{ steps.context.outputs.context_path }}
@@ -298,7 +298,7 @@ jobs:
           依存インストールや script 実行を提案する場合も、repo で確認できた package manager に一致するコマンドだけを使ってください。
           この review workflow 内でテストを実行してはいけません。pytest、vitest、jest、playwright test、npm test、pnpm test、yarn test、uv run pytest などのテスト runner / package script は、ユーザーまたは GitHub CI が実行します。
           テスト実行が必要だと判断した場合は、実行せず、確認すべきコマンドと理由を最終コメントに書いてください。既存の CI 結果やログが文脈にある場合は、それを読むだけにしてください。
-          最終的に投稿する GitHub comment では、Codex からの応答だと明確に分かるようにしてください。短い Codex 見出しを付けるか、明確な Codex 署名を含めてください。
+          最終的に投稿する GitHub comment では、GPT からの応答だと明確に分かるようにしてください。短い GPT 見出しを付けるか、明確な GPT 署名を含めてください。
           この workflow が返すのは最終的な GitHub comment のみです。commit、push、pull request の作成まで行う前提で考えないでください。
 
           ## 基本方針
@@ -530,18 +530,18 @@ jobs:
           cat "$RUNNER_TEMP/codex-static-prompt.md" "$CONTEXT_PATH" > "$RUNNER_TEMP/codex-prompt.md"
           echo "prompt_file=$RUNNER_TEMP/codex-prompt.md" >> "$GITHUB_OUTPUT"
 
-      - name: Run Codex
+      - name: Run GPT
         id: run_codex
         uses: openai/codex-action@c25d10f3f498316d4b2496cc4c6dd58057a7b031 # v1
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          model: gpt-6-luna
+          model: gpt-6.2-sol
           prompt-file: ${{ steps.build_prompt.outputs.prompt_file }}
           output-file: codex-output.md
           safety-strategy: drop-sudo
           sandbox: workspace-write
 
-      - name: Post Codex feedback
+      - name: Post GPT feedback
         if: steps.context.outputs.issue_number != ''
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
@@ -550,24 +550,24 @@ jobs:
             const fs = require("fs");
             const outputPath = "codex-output.md";
             if (!fs.existsSync(outputPath)) {
-              core.info("Skip posting Codex feedback: codex-output.md was not created.");
+              core.info("Skip posting GPT feedback: codex-output.md was not created.");
               return;
             }
 
             const body = fs.readFileSync(outputPath, "utf8").trim();
             if (!body) {
-              core.info("Skip posting Codex feedback: codex-output.md is empty.");
+              core.info("Skip posting GPT feedback: codex-output.md is empty.");
               return;
             }
 
-            const marker = "<!-- lobbyai-codex-comment -->";
-            const hasVisibleCodexIdentity =
-              /^##\s+Codex\b/m.test(body) ||
-              /_GitHub Actions 経由で Codex が生成しました。_/m.test(body);
+            const marker = "<!-- lobbyai-gpt-comment -->";
+            const hasGptSignature =
+              /^##\s+GPT\b/m.test(body) ||
+              /_GitHub Actions 経由で GPT が生成しました。_/m.test(body);
 
             let finalBody = body;
-            if (!hasVisibleCodexIdentity) {
-              finalBody = `## Codex\n\n${finalBody}\n\n_GitHub Actions 経由で Codex が生成しました。_`;
+            if (!hasGptSignature) {
+              finalBody = `## GPT\n\n${finalBody}\n\n_GitHub Actions 経由で GPT が生成しました。_`;
             }
             if (!finalBody.includes(marker)) {
               finalBody = `${marker}\n${finalBody}`;
