@@ -420,7 +420,7 @@ jobs:
           EOF
           cat "$RUNNER_TEMP/review-rules.md" >> "$RUNNER_TEMP/gemini-prompt.md"
           printf '\n必要に応じて files.txt でパスを確認し、%s/source 配下の該当ファイルを参照してください。\n' "$GITHUB_WORKSPACE" >> "$RUNNER_TEMP/gemini-prompt.md"
-          "$RUNNER_TEMP/agy" --model gemini-4-hydrogen --disable-slash-commands --print-timeout 15m \
+          "$RUNNER_TEMP/agy" --model gemini-helium --disable-slash-commands --print-timeout 15m \
             -p "$(cat "$RUNNER_TEMP/gemini-prompt.md")" > "$RUNNER_TEMP/gemini-output.md"
 
       - name: Post Gemini feedback
