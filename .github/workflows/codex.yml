@@ -588,11 +588,24 @@ jobs:
           cat "$RUNNER_TEMP/codex-static-prompt.md" "$RUNNER_TEMP/review-rules.md" "$CONTEXT_PATH" > "$RUNNER_TEMP/codex-prompt.md"
           echo "prompt_file=$RUNNER_TEMP/codex-prompt.md" >> "$GITHUB_OUTPUT"
 
+      # 未設定のままプロキシを起動すると、既定の接続先に戻るため先に検証する。
+      - name: Check GPT Foundry settings
+        env:
+          FOUNDRY_RESOURCE: ${{ vars.FOUNDRY_GPT_RESOURCE }}
+          HAS_KEY: ${{ secrets.FOUNDRY_GPT_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$FOUNDRY_RESOURCE" =~ ^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$ || "$HAS_KEY" != true ]]; then
+            echo "::error::Check FOUNDRY_GPT_RESOURCE and FOUNDRY_GPT_API_KEY" >&2
+            exit 1
+          fi
+
       - name: Run GPT
         id: run_codex
         uses: openai/codex-action@c25d10f3f498316d4b2496cc4c6dd58057a7b031 # v1
         with:
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          openai-api-key: ${{ secrets.FOUNDRY_GPT_API_KEY }}
+          responses-api-endpoint: https://${{ vars.FOUNDRY_GPT_RESOURCE }}.openai.azure.com/openai/v1/responses
           model: gpt-6.2-sol
           prompt-file: ${{ steps.build_prompt.outputs.prompt_file }}
           output-file: codex-output.md
