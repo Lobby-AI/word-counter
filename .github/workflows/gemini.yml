@@ -399,8 +399,19 @@ jobs:
           : "${GEMINI_API_KEY:?Check the organization Actions secret and repository access}"
           export HOME="$RUNNER_TEMP/gemini-home"
           mkdir -p "$HOME/.gemini/antigravity-cli"
-          jq -n --arg source "$GITHUB_WORKSPACE/source" '{
+          # API キー認証の組み込み一覧に Helium がないため、Gemini API のモデル名を直接登録する。
+          model=gemini-helium
+          jq -n --arg source "$GITHUB_WORKSPACE/source" --arg model "$model" '{
             modelProvider: "gemini",
+            customModelsConfig: {
+              customModels: {
+                ($model): {
+                  modelName: $model,
+                  apiProvider: "API_PROVIDER_GOOGLE_GEMINI",
+                  maxTokens: 1048576
+                }
+              }
+            },
             agentMode: "",
             permissions: {
               allow: ["read_file(\($source))"],
@@ -420,7 +431,8 @@ jobs:
           EOF
           cat "$RUNNER_TEMP/review-rules.md" >> "$RUNNER_TEMP/gemini-prompt.md"
           printf '\n必要に応じて files.txt でパスを確認し、%s/source 配下の該当ファイルを参照してください。\n' "$GITHUB_WORKSPACE" >> "$RUNNER_TEMP/gemini-prompt.md"
-          "$RUNNER_TEMP/agy" --model gemini-helium --disable-slash-commands --print-timeout 15m \
+          # カスタムモデルでは強度を省くと Helium が受け付けない thinkingBudget が送られる。
+          "$RUNNER_TEMP/agy" --model "$model" --effort high --disable-slash-commands --print-timeout 15m \
             -p "$(cat "$RUNNER_TEMP/gemini-prompt.md")" > "$RUNNER_TEMP/gemini-output.md"
 
       - name: Post Gemini feedback
