@@ -392,10 +392,41 @@ jobs:
       # リポジトリは source/ に隔離し、PR に含まれる設定やフックを信頼しない。
       - name: Run Muse Code
         env:
-          META_API_KEY: ${{ secrets.META_API_KEY }}
+          AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
         run: |
           set -euo pipefail
-          : "${META_API_KEY:?Check the organization Actions secret and repository access}"
+          : "${AI_GATEWAY_API_KEY:?Check the organization Actions secret and repository access}"
+          # --base-url では Meta 以外の接続先に認証情報が送られないため、専用の設定で接続先と認証を固定する。
+          # AI Gateway は Muse Code 用のモデル一覧を返さないので、使うモデルも登録する。
+          # profile_id は CLI 1.4.28 が受け付ける値。キーはファイルに書かず、実行時に環境変数から読む。
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/muse-config"
+          mkdir -p "$XDG_CONFIG_HOME/muse"
+          cat > "$XDG_CONFIG_HOME/muse/settings.json" <<'EOF'
+          {
+            "schema_version": 1,
+            "provider": "meta",
+            "model": "meta/muse-ember-1.1",
+            "endpoint_transport": {
+              "base_url": "https://ai-gateway.vercel.sh/coding-agent/v1",
+              "auth": "command",
+              "bearer_command": ["sh", "-c", "printf %s \"$AI_GATEWAY_API_KEY\""]
+            },
+            "model_catalog": [
+              {
+                "provider_id": "meta",
+                "profile_id": "tbh",
+                "model_id": "meta/muse-ember-1.1",
+                "context_limit": 1007997,
+                "is_default": true,
+                "display_label": "Muse Ember 1.1 (Vercel AI Gateway)",
+                "reasoning_effort_variants": [
+                  { "tier": "minimal" }, { "tier": "low" }, { "tier": "medium" },
+                  { "tier": "high" }, { "tier": "xhigh" }, { "tier": "max" }
+                ]
+              }
+            ]
+          }
+          EOF
           cat > "$RUNNER_TEMP/muse-prompt.md" <<'EOF'
           あなたは Muse レビュアーです。末尾の GitHub コンテキストの task に沿って日本語で回答してください。
           PR では changes.diff を確認し、重要な問題に絞ってファイル名・行・根拠と修正案を示してください。
@@ -411,7 +442,7 @@ jobs:
             printf '\n## GitHub コンテキスト\n'
             cat "$RUNNER_TEMP/muse-review/context.json"
           } >> "$RUNNER_TEMP/muse-prompt.md"
-          "$RUNNER_TEMP/muse" exec --model muse-ember-1.1 \
+          "$RUNNER_TEMP/muse" exec --model meta/muse-ember-1.1 \
             --workspace "$GITHUB_WORKSPACE" --prompt-file "$RUNNER_TEMP/muse-prompt.md" \
             --disable-shell --disable-write --disable-web-tools --disable-reminders --no-session-log \
             > "$RUNNER_TEMP/muse-output.md"
